@@ -1,0 +1,66 @@
+#ifndef _replay_hpp
+#define _replay_hpp
+
+#include <Geode/Geode.hpp>
+#include <gdr/gdr.hpp>
+
+using namespace geode::prelude;
+#define ZBF_VERSION 3.0f
+
+struct zInput : gdr::Input {
+    zInput() = default;
+
+    zInput(int frame, int button, bool player2, bool down)
+        : Input(frame, button, player2, down) {}   
+};
+
+struct zReplay : gdr::Replay<zReplay, zInput> {
+    std::string name;
+
+    zReplay() : Replay("zBot", MOD_VERSION) {}
+
+    void save() {
+        author = GJAccountManager::get()->m_username;
+        duration = inputs.size() > 0 ? inputs.back().frame / framerate : 0;
+
+        auto dir = geode::prelude::Mod::get()->getSaveDir() / "replays";
+        if (auto res = file::createDirectoryAll(dir); !res) {
+            log::error("Failed to create replays directory: {}", res.unwrapErr());
+            return;
+        }
+
+        auto data = exportData(false);
+
+        if (auto res = file::writeBinary(dir / (name + ".gdr"), data); !res) {
+            log::error("Failed to save replay {}: {}", name, res.unwrapErr());
+        }
+    }
+
+    static zReplay* fromFile(const std::string& fileName) {
+        auto dir = geode::prelude::Mod::get()->getSaveDir() / "replays";
+        if (!file::createDirectoryAll(dir)) return nullptr;
+
+        auto res = file::readBinary(dir / (fileName + ".gdr"));
+        if (!res) res = file::readBinary(dir / fileName);
+        if (!res) return nullptr;
+
+        zReplay* ret = new zReplay();
+        *ret = zReplay::importData(res.unwrap());
+        ret->name = fileName;
+
+        return ret;
+    }
+
+    void purgeAfter(int frame) {
+        inputs.erase(std::remove_if(inputs.begin(), inputs.end(), [frame](zInput& input) {
+            return input.frame >= frame;
+        }), inputs.end());
+    }
+
+    void addInput(int frame, int button, bool player2, bool down) {
+        log::info("Adding input: frame: {}, button: {}, player2: {}, down: {}", frame, button, player2, down);
+        inputs.emplace_back(frame, button, player2, down);
+    }
+};
+
+#endif
